@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chat Buddy</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0f1419">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px system-ui,sans-serif;background:#0b0f14;color:#e8eaed}
+#app{height:100%;display:flex;flex-direction:column}
+button,input,textarea,select{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:left}
+.top{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));background:#151b23;border-bottom:1px solid #222b36}
+.top h1{flex:1;font-size:17px;margin:0;line-height:1.1}.top small{display:block;font-size:12px;color:#7d8896;font-weight:400}
+.ic{font-size:22px;padding:6px 8px}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+.page{flex:1;overflow-y:auto;padding:14px}
+#home{background:linear-gradient(160deg,#10263f,#0b0f14 60%)}
+.clock{font-size:54px;font-weight:200;text-align:center;margin-top:30px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:40px}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;text-align:center}
+.app i{font-style:normal;font-size:30px;width:58px;height:58px;border-radius:16px;background:#1f2933;display:grid;place-items:center}
+.ct{display:flex;gap:12px;align-items:center;width:100%;padding:10px 4px;border-bottom:1px solid #1a222c}
+.ct span{flex:1;min-width:0}.ct small{display:block;color:#7d8896;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msgs{display:flex;flex-direction:column;gap:6px}
+.b{max-width:78%;padding:8px 12px;border-radius:18px;line-height:1.35;white-space:pre-wrap;word-break:break-word}
+.a{align-self:flex-start;background:#1f2933;border-bottom-left-radius:4px}
+.u{align-self:flex-end;background:#2b6cb0;border-bottom-right-radius:4px}
+.b img{display:block;max-width:100%;border-radius:12px}.b.p{padding:4px;background:#1f2933}
+.dots span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:#7d8896;animation:d 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}@keyframes d{50%{opacity:.2}}
+form{display:flex;gap:8px;align-items:flex-end;padding:8px 10px;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:#151b23}
+form textarea{flex:1;resize:none;max-height:120px;background:#0b0f14;border:1px solid #222b36;border-radius:20px;padding:9px 14px}
+.send{background:#2b6cb0;border-radius:50%;width:40px;height:40px;text-align:center}
+label{display:block;margin:12px 0 4px;font-size:13px;color:#9aa5b1}
+.page input,.page textarea,.page select{width:100%;background:#151b23;border:1px solid #222b36;border-radius:10px;padding:9px}
+.btn{background:#2b6cb0;border-radius:10px;padding:10px 14px;margin:14px 8px 0 0;display:inline-block}.btn.g{background:#2a3441}.btn.r{background:#8b2b2b}
+.card{background:#151b23;border-radius:12px;padding:12px;margin-bottom:14px}.card b{display:block;margin-bottom:6px}
+.gg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.gg img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
+.res{width:100%;border-radius:12px;margin-top:14px}
+#ov{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+#ov img{max-width:100%;max-height:82%}#ov div{display:flex;gap:10px}#ov a,#ov button{background:#2a3441;border-radius:10px;padding:10px 16px;color:#fff;text-decoration:none}
+#tt{position:fixed;left:10px;right:10px;bottom:calc(70px + env(safe-area-inset-bottom));background:#2a3441;border-radius:12px;padding:10px 14px;display:none;font-size:14px;white-space:pre-wrap;z-index:5}
+</style></head><body>
+<div id="app"></div><div id="ov"></div><div id="tt" data-a="tt"></div>
+<script>
+const $=s=>document.querySelector(s),B='https://text.novelai.net/oa/v1/';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mid=()=>'m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const DEF={token:'',me:'Tú',textModel:'',imgModel:'nai-diffusion-4-5-full',w:832,h:1216,style:'',quality:'masterpiece, best quality',neg:'lowres, bad anatomy, bad hands, text, watermark, blurry'};
+let S={...DEF},C=[],V={n:'home'},busy=false,last=null;
+const db=new Promise(r=>{const q=indexedDB.open('chatbuddy',1);q.onupgradeneeded=()=>q.result.createObjectStore('k');q.onsuccess=()=>r(q.result)});
+const get=k=>new Promise(r=>db.then(d=>{const q=d.transaction('k').objectStore('k').get(k);q.onsuccess=()=>r(q.result)}));
+const put=(k,v)=>db.then(d=>d.transaction('k','readwrite').objectStore('k').put(v,k));
+const saveS=()=>put('s',S),saveC=c=>put('c:'+c.id,c),saveIds=()=>put('ids',C.map(c=>c.id));
+const newC=o=>({id:'c'+Date.now(),name:'Nuevo',persona:'',look:'1girl',outfit:'',neg:'',mem:'',sumN:0,msgs:[],...o});
+const cur=()=>C.find(c=>c.id==V.id)||C[0];
+const col=n=>'hsl('+([...n].reduce((a,c)=>a+c.charCodeAt(0),0)*37%360)+',45%,38%)';
+const av=c=>`<div class="av" style="background:${col(c.name)}">${esc((c.name||'?')[0].toUpperCase())}</div>`;
+const top=(t,ex='',back='home')=>`<div class="top"><button class="ic" data-a="go" data-i="${back}">←</button><h1>${t}</h1>${ex}</div>`;
+const fld=(id,l,v,ta)=>`<label>${l}</label>`+(ta?`<textarea id="${id}" rows="${ta}">${esc(v)}</textarea>`:`<input id="${id}" value="${esc(v)}">`);
+const sel=c=>`<select id="cs">${C.map(x=>`<option value="${x.id}"${x.id==c?' selected':''}>${esc(x.name)}</option>`).join('')}</select>`;
+function toast(m,ms=9000){const t=$('#tt');t.textContent=m;t.style.display=m?'block':'none';clearTimeout(toast.h);if(m&&ms)toast.h=setTimeout(()=>t.style.display='none',ms)}
+const err=e=>toast('⚠️ '+e.message+(/Failed to fetch/.test(e.message)?' (sin red o bloqueo del navegador)':''));
+const VIEWS={
+home:()=>`<div class="page" id="home"><div class="clock">${new Date().toTimeString().slice(0,5)}</div><div class="grid">${[['list','👥','Contactos'],['cam','📷','Cámara'],['gal','🖼️','Galería'],['mem','🧠','Memoria'],['set','⚙️','Ajustes']].map(a=>`<button class="app" data-a="go" data-i="${a[0]}"><i>${a[1]}</i>${a[2]}</button>`).join('')}</div></div>`,
+list:()=>top('Contactos','<button class="ic" data-a="add">＋</button>')+`<div class="page">${C.map(c=>{const m=c.msgs.at(-1);return`<button class="ct" data-a="chat" data-i="${c.id}">${av(c)}<span><b>${esc(c.name)}</b><small>${esc(m?(m.img?'📷 Foto':m.t):'Sin mensajes')}</small></span></button>`}).join('')||'<p>Sin contactos. Toca ＋</p>'}</div>`,
+chat:()=>{const c=cur();return`<div class="top"><button class="ic" data-a="go" data-i="list">←</button>${av(c)}<h1>${esc(c.name)}<small>en línea</small></h1><button class="ic" data-a="snap">📷</button><button class="ic" data-a="edit" data-i="${c.id}">✏️</button></div><div class="page msgs" id="msgs"></div><form id="f"><textarea id="in" rows="1" placeholder="Mensaje"></textarea><button class="send" id="sd">➤</button></form>`},
+edit:()=>{const c=cur();return top('Editar contacto','','list')+`<div class="page">${fld('name','Nombre',c.name)}${fld('persona','Personalidad y contexto',c.persona,6)}${fld('look','Apariencia fija (tags en inglés)',c.look,2)}${fld('outfit','Ropa actual (tags)',c.outfit)}${fld('neg','Negative extra de este personaje',c.neg)}<button class="btn" data-a="saveC" data-i="${c.id}">Guardar</button><button class="btn r" data-a="del" data-i="${c.id}">Borrar</button></div>`},
+cam:()=>top('Cámara')+`<div class="page"><label>Contacto</label>${sel(V.cid||C[0]?.id)}${fld('scene','Escena (vacío = automática; tags en inglés)','',2)}<button class="btn" data-a="shoot">Tomar foto</button>${last?`<img class="res" src="${last}">`:''}</div>`,
+gal:()=>{const p=C.flatMap(c=>c.msgs.filter(m=>m.img)).sort((a,b)=>b.ts-a.ts);return top('Galería')+`<div class="page"><div class="gg">${p.map(m=>`<img src="${m.img}" data-a="view" data-i="${m.id}" loading="lazy">`).join('')||'<p>Aún no hay fotos.</p>'}</div></div>`},
+mem:()=>top('Memoria')+`<div class="page"><p style="color:#9aa5b1;font-size:13px">Cuando una charla pasa de 40 mensajes, los más viejos se resumen aquí solos. Puedes editar el texto.</p>${C.map(c=>`<div class="card"><b>${esc(c.name)}</b><textarea data-m="${c.id}" rows="5">${esc(c.mem)}</textarea><button class="btn g" data-a="savem" data-i="${c.id}">Guardar</button><button class="btn g" data-a="sum" data-i="${c.id}">Resumir ahora</button></div>`).join('')}<button class="btn" data-a="exp">Exportar copia</button><label class="btn g" style="display:inline-block">Importar<input type="file" id="imp" accept=".json" hidden></label></div>`,
+set:()=>top('Ajustes')+`<div class="page"><label>Token de NovelAI (pst-…)</label><input id="token" type="password" value="${esc(S.token)}">${fld('me','Tu nombre en el chat',S.me)}${fld('textModel','Modelo de texto (vacío = busca Xialong)',S.textModel)}<datalist id="mods"></datalist><label>Modelo de imagen</label><select id="imgModel">${['nai-diffusion-4-5-full','nai-diffusion-4-5-curated','nai-diffusion-5-full'].map(m=>`<option${m==S.imgModel?' selected':''}>${m}</option>`).join('')}</select>${fld('w','Ancho',S.w)}${fld('h','Alto',S.h)}${fld('style','Style prompt',S.style)}${fld('quality','Quality prompt',S.quality)}${fld('neg','Negative prompt global',S.neg,2)}<button class="btn" data-a="saveS">Guardar</button><button class="btn g" data-a="tst">Probar conexión</button><div id="msg" style="margin-top:12px;font-size:13px;color:#f6ad55;white-space:pre-wrap"></div></div>`};
+function render(){$('#app').innerHTML=VIEWS[V.n]();if(V.n=='chat')drawMsgs()}
+const go=(n,x={})=>{V={n,...x};render()};
+function drawMsgs(){const c=cur(),el=$('#msgs');if(!el)return;el.innerHTML=c.msgs.map(m=>m.img?`<div class="b p ${m.r}"><img src="${m.img}" data-a="view" data-i="${m.id}"></div>`:`<div class="b ${m.r}">${esc(m.t)}</div>`).join('');el.scrollTop=1e9}
+function typing(on){const el=$('#msgs');if(!el)return;$('#ty')?.remove();if(on){el.insertAdjacentHTML('beforeend','<div class="b a dots" id="ty"><span></span><span></span><span></span></div>');el.scrollTop=1e9}}
+const hd=()=>({Authorization:'Bearer '+S.token,'Content-Type':'application/json'});
+async function models(){const r=await fetch(B+'models',{headers:hd()});if(!r.ok)throw new Error('Modelos: HTTP '+r.status);const ids=(await r.json()).data.map(d=>d.id);const m=$('#mods');if(m)m.innerHTML=ids.map(i=>`<option value="${i}">`).join('');return ids}
+async function call(prompt,msgs,max,temp,stop){
+ if(!S.textModel){const ids=await models(),x=ids.find(i=>/xialong/i.test(i))||ids.find(i=>/glm-4-6/.test(i));if(!x)throw new Error('Sin modelo: Ajustes → Probar conexión');S.textModel=x;saveS()}
+ const ch=/^glm-4-[56]$/.test(S.textModel),b={model:S.textModel,max_tokens:max,temperature:temp};
+ if(ch)b.messages=msgs;else{b.prompt=prompt;if(stop.length)b.stop=stop}
+ const r=await fetch(B+(ch?'chat/completions':'completions'),{method:'POST',headers:hd(),body:JSON.stringify(b)});
+ if(!r.ok)throw new Error('Texto ('+S.textModel+') HTTP '+r.status+' '+(await r.text()).slice(0,150));
+ const c=(await r.json()).choices[0];return((ch?c.message.content:c.text)||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim()}
+const gen=(p,max=300,temp=.7,stop=[])=>call(p,[{role:'user',content:p}],max,temp,stop);
+const line=(c,m)=>(m.r=='u'?S.me||'Tú':c.name)+': '+m.t;
+async function reply(c){
+ const me=S.me||'Tú',h=c.msgs.slice(c.sumN).filter(m=>m.t).slice(-24);
+ const sy=c.persona+(c.mem?'\nMemoria de lo ocurrido hasta ahora: '+c.mem:'')+'\nEl usuario se llama '+me+'. Responde como mensajes de chat cortos (1 a 3 frases), sin narración ni asteriscos. Si quieres mandar una foto tuya, termina con [FOTO: escena breve en inglés].';
+ const msgs=[{role:'system',content:sy},...h.map(m=>({role:m.r=='u'?'user':'assistant',content:m.t}))];
+ const t=await call(sy+'\n\n'+h.map(m=>line(c,m)).join('\n')+'\n'+c.name+':',msgs,600,.9,['\n'+me+':','\n\n']);
+ return t.replace(new RegExp('^'+c.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+':\\s*'),'')}
+async function summarize(c,k){const part=c.msgs.slice(c.sumN,c.sumN+k).filter(m=>m.t);if(!part.length)return;
+ c.mem=await gen('Actualiza la memoria de '+c.name+' en español: hechos importantes, relación con '+(S.me||'Tú')+', promesas y detalles que no deben olvidarse. Máximo 120 palabras, frases cortas.\n\nMemoria anterior: '+(c.mem||'(vacía)')+'\n\nConversación nueva:\n'+part.map(m=>line(c,m)).join('\n')+'\n\nMemoria actualizada:',300,.5);
+ c.sumN+=k;saveC(c)}
+async function image(c,scene){
+ const p=[c.look,scene,c.outfit,S.style,S.quality].filter(Boolean).join(', '),n=[S.neg,c.neg].filter(Boolean).join(', ');
+ const cap=x=>({caption:{base_caption:x,char_captions:[]},use_coords:false,use_order:true,legacy_uc:false});
+ const body={input:p,model:S.imgModel,action:'generate',parameters:{width:+S.w,height:+S.h,seed:Math.floor(Math.random()*4e9),steps:S.imgModel.includes('5')?23:28,scale:5,sampler:'k_euler_ancestral',noise_schedule:'karras',n_samples:1,uc:n,ucPreset:0,v4_prompt:cap(p),v4_negative_prompt:cap(n)}};
+ const r=await fetch('https://image.novelai.net/ai/generate-image',{method:'POST',headers:hd(),body:JSON.stringify(body)});
+ if(!r.ok)throw new Error('Imagen HTTP '+r.status+' '+(await r.text()).slice(0,150));
+ const z=await JSZip.loadAsync(await r.blob()),bm=await createImageBitmap(await Object.values(z.files)[0].async('blob'));
+ const k=Math.min(1,768/Math.max(bm.width,bm.height)),cv=document.createElement('canvas');cv.width=bm.width*k;cv.height=bm.height*k;cv.getContext('2d').drawImage(bm,0,0,cv.width,cv.height);
+ return cv.toDataURL('image/jpeg',.8)}
+async function snap(c,scene){
+ if(!S.token){go('set');return}
+ if(busy)return;busy=true;typing(1);toast('Generando foto…',0);
+ try{if(!scene){const rec=c.msgs.filter(m=>m.t).slice(-6).map(m=>line(c,m)).join('\n');
+   scene=await gen('Write ONLY comma-separated Danbooru-style tags in English describing a selfie/photo of the character right now: pose, expression, location, lighting. No names, no sentences.\n\nCharacter: '+c.look+'\nRecent conversation:\n'+rec+'\n\nTags:',150,.7,['\n'])}
+  last=await image(c,scene);c.msgs.push({id:mid(),r:'a',img:last,ts:Date.now()});saveC(c);toast('')}
+ catch(e){err(e)}
+ busy=false;typing(0);if(V.n=='chat')drawMsgs();else if(V.n=='cam')render()}
+async function send(){const c=cur(),i=$('#in'),t=i.value.trim();if(busy||!t)return;if(!S.token)return go('set');
+ i.value='';c.msgs.push({id:mid(),r:'u',t,ts:Date.now()});saveC(c);drawMsgs();typing(1);busy=true;let ph=null;
+ try{let a=await reply(c);const mm=a.match(/\[FOTO:\s*([^\]]+)\]/i);a=a.replace(/\[FOTO:[^\]]*\]/ig,'').trim();ph=mm&&mm[1];
+  if(a)c.msgs.push({id:mid(),r:'a',t:a,ts:Date.now()});saveC(c)}
+ catch(e){err(e)}
+ busy=false;typing(0);drawMsgs();if(ph)await snap(c,ph);
+ if(c.msgs.length-c.sumN>40)summarize(c,20).catch(()=>{})}
+function findMsg(id){for(const c of C){const m=c.msgs.find(x=>x.id==id);if(m)return[c,m]}return[]}
+const ACT={
+ go:i=>go(i),chat:i=>go('chat',{id:i}),edit:i=>go('edit',{id:i}),tt:()=>toast(''),
+ add:()=>{const c=newC({persona:'Eres una amiga cercana y cálida. Hablas en español, como por WhatsApp.'});C.push(c);saveC(c);saveIds();go('edit',{id:c.id})},
+ saveC:i=>{const c=cur();['name','persona','look','outfit','neg'].forEach(k=>c[k]=$('#'+k).value.trim());saveC(c);go('list')},
+ del:i=>{if(confirm('¿Borrar este contacto y su chat?')){C=C.filter(c=>c.id!=i);indexedDB.open('chatbuddy').onsuccess=e=>e.target.result.transaction('k','readwrite').objectStore('k').delete('c:'+i);saveIds();go('list')}},
+ snap:()=>snap(cur()),
+ shoot:()=>{V.cid=$('#cs').value;snap(C.find(c=>c.id==V.cid),$('#scene').value.trim())},
+ view:i=>{const[c,m]=findMsg(i);if(!m)return;$('#ov').innerHTML=`<img src="${m.img}"><div><a href="${m.img}" download="foto.jpg">⬇</a><button data-a="delimg" data-i="${i}">🗑</button><button data-a="closeov">✕</button></div>`;$('#ov').style.display='flex'},
+ closeov:()=>$('#ov').style.display='none',
+ delimg:i=>{const[c,m]=findMsg(i);if(m&&confirm('¿Borrar esta foto?')){c.msgs=c.msgs.filter(x=>x!=m);saveC(c);ACT.closeov();render()}},
+ savem:i=>{const c=C.find(c=>c.id==i);c.mem=document.querySelector('[data-m="'+i+'"]').value;saveC(c);toast('Memoria guardada',2500)},
+ sum:async i=>{const c=C.find(c=>c.id==i);toast('Resumiendo…',0);try{await summarize(c,Math.max(0,c.msgs.length-c.sumN-6));toast('Listo',2500);render()}catch(e){err(e)}},
+ exp:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({v:2,S:{...S,token:''},C})],{type:'application/json'}));a.download='chatbuddy-backup.json';a.click()},
+ saveS:()=>{['token','me','textModel','imgModel','w','h','style','quality','neg'].forEach(k=>S[k]=$('#'+k).value.trim());saveS();toast('Guardado',2000)},
+ tst:async()=>{S.token=$('#token').value.trim();const o=$('#msg');o.textContent='Probando…';try{o.textContent='✅ Conexión OK\nModelos: '+(await models()).join(', ')}catch(e){o.textContent='❌ '+e.message}}};
+document.body.onclick=e=>{const t=e.target.closest('[data-a]');if(!t)return;if(t.id=='sd'){e.preventDefault();return send()}ACT[t.dataset.a]?.(t.dataset.i)};
+document.body.onsubmit=e=>{e.preventDefault();send()};
+document.body.onchange=async e=>{if(e.target.id=='cs')V.cid=e.target.value;
+ if(e.target.id=='imp'){try{const o=JSON.parse(await e.target.files[0].text());if(!o.C||!confirm('Esto reemplaza tus contactos y ajustes actuales (el token se conserva). ¿Seguir?'))return;S={...DEF,...o.S,token:S.token};C=o.C;saveS();C.forEach(saveC);saveIds();go('home')}catch(x){err(x)}}};
+document.body.onkeydown=e=>{if(e.target.id=='in'&&e.key=='Enter'&&!e.shiftKey&&innerWidth>700){e.preventDefault();send()}};
+(async()=>{S={...DEF,...(await get('s')||{})};const ids=await get('ids');
+ if(!ids){const M=await get('m')||[];C=[newC({id:'c1',name:S.name||'Mika',persona:S.persona||'Eres Mika, una amiga cercana, cálida y bromista. Hablas en español, como por WhatsApp.',look:S.look||'1girl, long black hair, green eyes',outfit:S.outfit||'white hoodie, jeans',msgs:M.map(m=>({...m,id:mid(),ts:Date.now()}))})];C.forEach(saveC);saveIds()}
+ else for(const i of ids){const c=await get('c:'+i);if(c)C.push(c)}
+ render();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+</script></body></html>
